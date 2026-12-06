@@ -2918,7 +2918,7 @@ function setLang(l){
 }
 
 /* ---------- старт ---------- */
-(location.hash==='#case/revnikoff'?Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,300))]):document.fonts.ready).then(()=>{
+(location.hash.startsWith('#case/')?Promise.race([document.fonts.ready,new Promise(resolve=>setTimeout(resolve,300))]):document.fonts.ready).then(()=>{
   wobble(34, 1300);
   fisheye(logo, 'fishLogo', .5);
   fisheye($('#caseLogo'), 'fishCase', .5);
