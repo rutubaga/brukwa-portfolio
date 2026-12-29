@@ -191,16 +191,16 @@ const mFoam=std(0x161616,.92), mDiscEdge=std(0xD9D6CF,.4), mDiscs=new THREE.Mesh
   const dg=new THREE.CircleGeometry(25.5,64), duv=dg.attributes.uv;
   for(let i=0;i<duv.count;i++)duv.setXY(i,(2+duv.getX(i))/3,(2+duv.getY(i))/3);
   put(dev,dg,mDiscs,0,wcy,zF+1.35);
-  /* болты: стандартная шляпка ⌀7 с шестигранником, металл нарисован на канвасе — без карты окружения */
+  /* болты: миниатюрные жёлтые шляпки ⌀4,6 ровно по отверстию, рисунок на канвасе — без карты окружения */
   { const q=document.createElement('canvas');q.width=q.height=128;const k=q.getContext('2d');
-    const cg=k.createConicGradient(.6,64,64);[[0,'#f4f4f2'],[.14,'#a9a9a8'],[.3,'#e9e9e7'],[.5,'#8f8f8f'],[.66,'#dededc'],[.84,'#9d9d9c'],[1,'#f4f4f2']].forEach(([t,v])=>cg.addColorStop(t,v));
-    k.fillStyle='#8a8a89';k.fillRect(0,0,128,128);
+    const cg=k.createConicGradient(.6,64,64);[[0,'#ffe66a'],[.14,'#f0b400'],[.3,'#ffe25a'],[.5,'#e8a800'],[.66,'#ffdd45'],[.84,'#f0b400'],[1,'#ffe66a']].forEach(([t,v])=>cg.addColorStop(t,v));
+    k.fillStyle='#d99a00';k.fillRect(0,0,128,128);
     k.fillStyle=cg;k.beginPath();k.arc(64,64,60,0,7);k.fill();
-    k.fillStyle='#c9c9c7';k.beginPath();k.arc(64,64,46,0,7);k.fill();
-    const hex=(r,f)=>{k.fillStyle=f;k.beginPath();for(let i=0;i<6;i++)k.lineTo(64+r*Math.cos(i*Math.PI/3),64+r*Math.sin(i*Math.PI/3));k.fill()};
-    hex(31,'#f1f1ef');hex(28,'#2a2a2a');hex(20,'#3b3b3b');
+    k.fillStyle='#ffdf3d';k.beginPath();k.arc(64,64,46,0,7);k.fill();
+    /* крестовой шлиц */
+    k.fillStyle='#7a4a00';k.fillRect(18,52,92,24);k.fillRect(52,18,24,92);
     const bt=new THREE.CanvasTexture(q);bt.colorSpace=THREE.SRGBColorSpace;bt.anisotropy=4;
-    const HR=3.5,HH=1.8,side=new THREE.InstancedMesh(new THREE.CylinderGeometry(HR,HR,HH,28,1,true).rotateX(Math.PI/2),std(0x9c9c9b,.4),4);
+    const HR=2.4,HH=.5,side=new THREE.InstancedMesh(new THREE.CylinderGeometry(HR,HR,HH,28,1,true).rotateX(Math.PI/2),std(0xE0A200,.4),4);
     const cap=new THREE.InstancedMesh(new THREE.CircleGeometry(HR,28),new THREE.MeshBasicMaterial({map:bt}),4),N=new THREE.Matrix4();
     screws.forEach(([a,b],i)=>{N.makeRotationZ(i*.7+.2);side.setMatrixAt(i,N.setPosition(a,b,DH+HH/2));cap.setMatrixAt(i,N.setPosition(a,b,DH+HH))});
     side.castShadow=true;dev.add(side,cap); }
