@@ -18,7 +18,7 @@
   .hint{position:absolute;left:50%;top:16px;transform:translateX(-50%);font-size:12px;color:#8a8a8a;pointer-events:none;transition:opacity .4s}
   .load{position:absolute;inset:0;display:grid;place-items:center;font-size:13px;color:#8a8a8a}
 </style>
-<script type="importmap">{"imports":{"three":"../../assets/vendor/three-0.165.0/three.module.min.js","three/addons/controls/OrbitControls.js":"../../assets/vendor/three-0.165.0/OrbitControls.js","three/addons/environments/RoomEnvironment.js":"../../assets/vendor/three-0.165.0/RoomEnvironment.js","three/addons/geometries/RoundedBoxGeometry.js":"../../assets/vendor/three-0.165.0/RoundedBoxGeometry.js"}}</script>
+<script type="importmap">{"imports":{"three":"../../assets/vendor/three-0.165.0/three.module.min.js","three/addons/controls/OrbitControls.js":"../../assets/vendor/three-0.165.0/OrbitControls.js"}}</script>
 </head>
 <body>
 <div class="load" id="load">Загружаю модель…</div>
@@ -27,7 +27,6 @@
 <script type="module">
 import * as THREE from 'three';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
-import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 
 /* размеры в мм по развёртке: 330×210×65, клапан 65, картон 2 мм */
 const W=330, D=210, H=65, FLAP=65, T=2;
@@ -41,44 +40,49 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,compact?1.25:1.5));
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 renderer.toneMapping=THREE.NoToneMapping;
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=true; // тени пересчитываем только при движении крышки и открытки
 document.body.prepend(renderer.domElement);
 
 const scene=new THREE.Scene();
-const pm=new THREE.PMREMGenerator(renderer);
-const room=new RoomEnvironment();
-scene.environment=pm.fromScene(room,.04).texture;room.dispose();pm.dispose();
-scene.environmentIntensity=.25;
-
+/* вид чуть сверху: у открытой коробки видно всё содержимое */
+const HOME=[340,800,800];
 const cam=new THREE.PerspectiveCamera(30,1,10,6000);
-cam.position.set(520,430,700);
+cam.position.set(...HOME);
 const ctl=new OrbitControls(cam,renderer.domElement);
 ctl.target.set(0,35,0);ctl.enableDamping=true;ctl.dampingFactor=.08;
 ctl.minDistance=380;ctl.maxDistance=1600;ctl.maxPolarAngle=Math.PI*.49;ctl.enablePan=false;
 ctl.autoRotate=true;ctl.autoRotateSpeed=.6;
 
 /* свет ровный: крышка и стенки одного тона, как в печати */
-const sun=new THREE.DirectionalLight(0xffffff,.55);sun.position.set(-380,900,520);
+const sun=new THREE.DirectionalLight(0xffffff,.15);sun.position.set(-380,900,520);
 sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.radius=6;sun.shadow.bias=-.0004;
 Object.assign(sun.shadow.camera,{left:-500,right:500,top:500,bottom:-500,near:100,far:2200});
 scene.add(sun);
 scene.add(new THREE.HemisphereLight(0xffffff,0xf2eee2,.9));
-scene.add(new THREE.AmbientLight(0xffffff,.55));
+scene.add(new THREE.AmbientLight(0xffffff,1.85));
 
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(4000,4000),new THREE.ShadowMaterial({opacity:.16}));
 ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
 
-let ready=0;
+/* сначала развёртка коробки, содержимое догружается следом: до первого открытия его не видно */
+let dirty=true;
 const tl=new THREE.TextureLoader();
-const tex=u=>{const t=tl.load(compact?u.replace('.webp','-small.webp'):u,()=>{if(++ready>=2)document.getElementById('load')?.remove()});t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(compact?2:4,renderer.capabilities.getMaxAnisotropy());return t};
+const file=u=>compact?u.replace('.webp','-small.webp'):u;
+const setup=t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=Math.min(compact?2:4,renderer.capabilities.getMaxAnisotropy());return t};
+let ready=0;
+const tex=u=>setup(tl.load(file(u),()=>{dirty=true;if(++ready===2){document.getElementById('load')?.remove();loadInside()}}));
+const later=[];
+const lazyTex=(u,mats)=>later.push(()=>tl.load(file(u),t=>{setup(t);renderer.initTexture(t);for(const m of mats){m.map=t;m.color.set(0xffffff);m.needsUpdate=true}dirty=true}));
+const loadInside=()=>later.splice(0).forEach(f=>f());
 /* насыщенность печати: усиливаем цвет текстуры в шейдере */
 const SAT=1.35;
 const saturate=m=>{m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <map_fragment>',
   `#include <map_fragment>
   float l=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
   diffuseColor.rgb=clamp(mix(vec3(l),diffuseColor.rgb,${SAT.toFixed(2)}),0.,1.);`)};return m};
-/* снаружи 3275:12680 (без паттерна в карманах); внутри: 1 — 3259:26481 крупный паттерн, 2 — 3330:14677 мелкий паттерн 60% */
-const OUT=tex('outer3.webp');
-const INN=tex('inner4.webp');
+/* текущая печать: штамп на магнитах; внутри стенки оранжевые, оборот крышки жёлтый */
+const OUT=tex('outer5.webp');
+const INN=tex('inner5.webp');
 const mOut=saturate(new THREE.MeshStandardMaterial({map:OUT,roughness:.85,metalness:0}));
 const mIn=saturate(new THREE.MeshStandardMaterial({map:INN,roughness:.9,metalness:0}));
 const mEdge=new THREE.MeshStandardMaterial({color:EDGE,roughness:.95});
@@ -135,6 +139,81 @@ panel(box,[[x1,0,z1],[x1,0,z0],[x1,H,z0],[x1,H,z1]],
   [[1592,272],[1592,1112],[1852,1112],[1852,272]],
   [[1592,2212],[1592,1372],[1852,1372],[1852,2212]]);
 
+/* ===== содержимое: ложемент, 9 дисков ⌀51, устройство-плеер, открытка A6 ===== */
+const inside=new THREE.Group();box.add(inside);
+const IN_H=38,PITCH=57,DR=26,DW=110,DL=129,BW=110.2,BL=129.2,DH=52.3,PL=2.8;
+const ix0=x0+T,ix1=x1-T,iz0=z0+T,iz1=z1-T,DEVW=BW+1,DEVL=BL+1;
+const gap=((ix1-ix0)-(PITCH*2+2*DR)-DEVW)/3, discCX=ix0+gap+DR+PITCH, devCX=ix1-gap-DEVW/2;
+const rect=(ax,ay,bx,by,P=THREE.Shape)=>{const s=new P();s.moveTo(ax,ay);s.lineTo(bx,ay);s.lineTo(bx,by);s.lineTo(ax,by);s.closePath();return s};
+const hole=(x,y,r)=>{const h=new THREE.Path();h.absarc(x,y,r,0,Math.PI*2,true);return h};
+const put=(p,geo,mat,x=0,y=0,z=0,cast=false)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;p.add(m);return m};
+const std=(color,roughness=.5,o={})=>new THREE.MeshStandardMaterial({color,roughness,...o});
+
+/* вкладыш; дно всех гнёзд под диски — одна плоскость */
+const mFoam=std(0x161616,.92), mDiscEdge=std(0xD9D6CF,.4), mDiscs=new THREE.MeshBasicMaterial({color:0x171719});
+{
+  const s=rect(ix0,-iz1,ix1,-iz0);
+  for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++)s.holes.push(hole(discCX+i*PITCH,-j*PITCH,DR));
+  s.holes.push(rect(devCX-DEVW/2,-DEVL/2,devCX+DEVW/2,DEVL/2,THREE.Path));
+  put(inside,new THREE.ExtrudeGeometry(s,{depth:IN_H,bevelEnabled:true,bevelThickness:.6,bevelSize:.6,bevelSegments:1,curveSegments:32}),mFoam,0,T,0,true).rotation.x=-Math.PI/2;
+  const fy=T+IN_H-6, size=PITCH*2+DR*2+2;
+  put(inside,new THREE.PlaneGeometry(size,size),mFoam,discCX,fy,0).rotation.x=-Math.PI/2;
+  /* рисунки дисков собраны в одну текстуру 3×3 */
+  const rim=new THREE.InstancedMesh(new THREE.CylinderGeometry(25.5,25.5,3,48,1,true),mDiscEdge,9), M=new THREE.Matrix4();
+  for(let row=0;row<3;row++)for(let col=0;col<3;col++){
+    const x=discCX+(col-1)*PITCH, z=(row-1)*PITCH;
+    rim.setMatrixAt(row*3+col,M.makeTranslation(x,fy+1.5,z));
+    const g=new THREE.CircleGeometry(25.5,48), uv=g.attributes.uv;
+    for(let i=0;i<uv.count;i++)uv.setXY(i,(col+uv.getX(i))/3,(2-row+uv.getY(i))/3);
+    put(inside,g,mDiscs,x,fy+3.02,z).rotation.x=-Math.PI/2;
+  }
+  inside.add(rim);
+  lazyTex('discs.webp',[mDiscs]);
+}
+
+/* устройство: фасад 110×129 с окном и диском, наклейки фасада и ленты */
+{
+  const dev=new THREE.Group();dev.rotation.x=-Math.PI/2;dev.position.set(devCX,T,0);inside.add(dev);
+  const wx=DW/2-12.9, wyT=DL/2-13, wyB=wyT-84.5, wcy=(wyT+wyB)/2, zF=DH-PL, R=2.1, so=3.4+R;
+  const screws=[[-1,-1],[1,-1],[-1,1],[1,1]].map(([a,b])=>[a*(DW/2-so),b*(DL/2-so)]);
+  const mDev=std(0xF6F6F3), sticker={polygonOffset:true,polygonOffsetFactor:-2};
+  const mFac=std(0xFFC524,.42,sticker), mTape=std(0xFFC524,.42,{...sticker,side:THREE.DoubleSide});
+  put(dev,new THREE.BoxGeometry(BW,BL,zF),mDev,0,0,zF/2,true);
+  /* прозрачная рамка фасада: обычная полупрозрачность вместо преломления — без второго прохода рендера */
+  const frame=rect(-DW/2,-DL/2,DW/2,DL/2);frame.holes.push(rect(-wx,wyB,wx,wyT,THREE.Path));
+  put(dev,new THREE.ExtrudeGeometry(frame,{depth:PL,bevelEnabled:false}),std(0xFFFFFF,.2,{transparent:true,opacity:.3,depthWrite:false}),0,0,zF);
+  /* молочное окно со светом к центру */
+  const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),gl=x.createRadialGradient(64,64,0,64,64,90);
+  [[0,'#fffefa'],[.34,'#fcf9f1'],[.67,'#f2ece1'],[1,'#ddd4c4']].forEach(([k,v])=>gl.addColorStop(k,v));x.fillStyle=gl;x.fillRect(0,0,128,128);
+  const glow=new THREE.CanvasTexture(c);glow.colorSpace=THREE.SRGBColorSpace;
+  put(dev,new THREE.PlaneGeometry(84.2,84.5),new THREE.MeshBasicMaterial({map:glow}),0,wcy,zF+.6);
+  /* диск в окне — тот же «A New Year Starts Tonight» из общей текстуры */
+  const dg=new THREE.CircleGeometry(25.5,64), duv=dg.attributes.uv;
+  for(let i=0;i<duv.count;i++)duv.setXY(i,(2+duv.getX(i))/3,(2+duv.getY(i))/3);
+  put(dev,dg,mDiscs,0,wcy,zF+1.35);
+  const screw=new THREE.CircleGeometry(R,20), mMetal=std(0xb9b9b9,.35);
+  for(const [a,b] of screws)put(dev,screw,mMetal,a,b,zF+.7);
+  /* UV наклеек: f(x,y) → [вдоль, поперёк] в мм */
+  const face=(shape,mat,rx,ry,pos,f,w,h,ox,oy)=>{const g=new THREE.ShapeGeometry(shape,20),p=g.attributes.position,uv=g.attributes.uv;
+    for(let i=0;i<p.count;i++){const [a,b]=f(p.getX(i),p.getY(i));uv.setXY(i,(a+ox)/w,1-(b+oy)/h)}
+    put(dev,g,mat,...pos).rotation.set(rx,ry,0)};
+  const fs=rect(-DW/2,-DL/2,DW/2,DL/2);fs.holes.push(rect(-wx,wyB,wx,wyT,THREE.Path));for(const [a,b] of screws)fs.holes.push(hole(a,b,R+.25));
+  face(fs,mFac,0,0,[0,0,DH+.04],(x,y)=>[x+DW/2,DL/2-y],115,134,2.5,2.5);
+  /* лента: нужны только верх стенок, остальное утоплено в ложемент, но геометрия копеечная */
+  const h=DH/2, E=.04, tape=[484.3,57.3,3,2.5];
+  face(rect(h-zF,-BL/2,h,BL/2),mTape,0,Math.PI/2,[BW/2+E,0,h],(x,y)=>[y+BL/2,x+h],...tape);
+  face(rect(-h,-BL/2,zF-h,BL/2),mTape,0,-Math.PI/2,[-BW/2-E,0,h],(x,y)=>[BL+BW+(BL/2-y),h-x],...tape);
+  face(rect(-BW/2,h-zF,BW/2,h),mTape,-Math.PI/2,0,[0,BL/2+E,h],(x,y)=>[BL+(BW/2-x),y+h],...tape);
+  face(rect(-BW/2,-h,BW/2,zF-h),mTape,Math.PI/2,0,[0,-BL/2-E,h],(x,y)=>[2*BL+BW+(x+BW/2),h-y],...tape);
+  lazyTex('facade.webp',[mFac]);lazyTex('tape.webp',[mTape]);
+}
+
+/* открытка A6: лежит в коробке, после открытия выходит и ложится рядом */
+const mPaper=new THREE.MeshBasicMaterial({color:0xF4F2EC}), mCard=new THREE.MeshBasicMaterial({color:0xF4F2EC});
+const card=put(inside,new THREE.BoxGeometry(105,148,.6),[mPaper,mPaper,mPaper,mPaper,mCard,mPaper],0,0,0,true);
+card.rotation.x=-Math.PI/2;lazyTex('card.webp',[mCard]);
+const cardIn=new THREE.Vector3(discCX,T+IN_H+1.2,0), cardOut=new THREE.Vector3(x0-82,.5,z1-74);
+
 /* крышка на петле у верхнего края задней стенки; клапан опускается поверх передней стенки */
 const hinge=new THREE.Group();hinge.position.set(0,H+T,z0);box.add(hinge);
 panel(hinge,[[x0,0,0],[x0,0,D+T],[x1,0,D+T],[x1,0,0]],
@@ -145,26 +224,26 @@ panel(hinge,[[x0,0,D+2*T],[x0,-FLAP-T,D+2*T],[x1,-FLAP-T,D+2*T],[x1,0,D+2*T]],
   [[272,272],[272,12],[1592,12],[1592,272]]);
 
 /* открытие */
-let target=0,ang=0;
+let target=0,ang=0,cardK=0,lastE=-1,lastC=-1;
 const bOpen=document.getElementById('open');
 bOpen.onclick=()=>{target=target?0:1;bOpen.textContent=target?'Закрыть':'Открыть';stopAuto()};
 let topView=false;
 document.getElementById('view').onclick=()=>{topView=!topView;stopAuto();
-  const from=cam.position.clone(),to=topView?new THREE.Vector3(0,1000,330):new THREE.Vector3(520,430,700),t0=performance.now();
+  const from=cam.position.clone(),to=topView?new THREE.Vector3(0,1330,420):new THREE.Vector3(...HOME),t0=performance.now();
   (function go(t){const k=Math.min(1,(t-t0)/900),e=1-Math.pow(1-k,3);cam.position.lerpVectors(from,to,e);if(k<1)requestAnimationFrame(go)})(t0);
   document.getElementById('view').textContent=topView?'Вид сбоку':'Вид сверху';if(topView&&!target)bOpen.click()};
 let autoStep=false,cyc=null,stopped=false,autoOrbit=false,orbitT=0,homeTheta=null;
 function stopAuto(){if(autoStep)return;stopped=true;autoOrbit=false;ctl.autoRotate=false;document.getElementById('hint').style.opacity=0;if(cyc){clearInterval(cyc);cyc=null}}
 /* как у соседних коробок: по кругу каждые 3 с — открыть → сверху → сбоку → закрыть; в портфолио играет, только когда она в кадре */
 {const vb=document.getElementById('view'),steps=[()=>{if(!target)bOpen.click()},()=>{if(target)bOpen.click()}];let i=0;
- const play=()=>{if(cyc||stopped)return;autoOrbit=true;cyc=setInterval(()=>{autoStep=true;steps[i%2]();autoStep=false;i++},4500)};
+ const play=()=>{if(cyc||stopped)return;autoOrbit=true;cyc=setInterval(()=>{autoStep=true;steps[i%2]();autoStep=false;i++},6500)};
  const pause=()=>{if(cyc){clearInterval(cyc);cyc=null}autoOrbit=false};
  /* вне экрана коробка не рисуется совсем — три WebGL-сцены на странице иначе тормозят друг друга */
  addEventListener('message',e=>{if(e.source!==parent||e.origin!==location.origin)return;if(e.data==='box:play'){clock.getDelta();renderer.setAnimationLoop(frameLoop);play()}if(e.data==='box:pause'){pause();renderer.setAnimationLoop(null)}});
  ctl.autoRotate=false;if(window.parent===window)play();}
 renderer.domElement.addEventListener('pointerdown',stopAuto);
 
-function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.zoom=Math.min(1,w/h*.9);cam.updateProjectionMatrix()}
+function resize(){dirty=true;const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);cam.aspect=w/h;cam.zoom=Math.min(1,w/h*.9);cam.updateProjectionMatrix()}
 addEventListener('resize',resize);resize();
 
 const clock=new THREE.Clock();
@@ -173,15 +252,24 @@ const frameLoop=now=>{
   // 30 кадров/с в автопоказе, 60 при ручном управлении.
   if(now-lastFrame<1000/(stopped?60:30)-1)return;lastFrame=now;
   const dt=Math.min(.05,clock.getDelta());
-  ang+=Math.sign(target-ang)*Math.min(Math.abs(target-ang),dt/1.4);
-  const e=ang<.5?4*ang*ang*ang:1-Math.pow(-2*ang+2,3)/2;
+  /* открытка выходит, когда крышка почти откинута; перед закрытием сначала возвращается */
+  const cardTo=target&&ang>.75?1:0, lidTo=!target&&cardK>.05?1:target;
+  cardK+=Math.sign(cardTo-cardK)*Math.min(Math.abs(cardTo-cardK),dt/1.2);
+  ang+=Math.sign(lidTo-ang)*Math.min(Math.abs(lidTo-ang),dt/1.4);
+  const ease=k=>k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2, e=ease(ang), c=ease(cardK);
+  const moved=e!==lastE||c!==lastC;lastE=e;lastC=c;
+  card.position.lerpVectors(cardIn,cardOut,c);card.position.y+=Math.sin(Math.PI*c)*90;
+  inside.visible=ang>0;               // закрытая коробка — содержимое не рисуется
+  if(moved)renderer.shadowMap.needsUpdate=true;
+  ctl.target.x=-55*c;
   hinge.rotation.x=-THREE.MathUtils.degToRad(105)*e;
-  ctl.target.y=35+70*e;
+  ctl.target.y=35+45*e;
   /* автопоказ: не крутится по кругу, а покачивается вокруг вида спереди — открывается всегда лицом к зрителю */
   {const off=cam.position.clone().sub(ctl.target),sp=new THREE.Spherical().setFromVector3(off);
    if(homeTheta===null)homeTheta=sp.theta;
    if(autoOrbit){orbitT+=dt;sp.theta+=(homeTheta+Math.sin(orbitT*.35)*.42-sp.theta)*Math.min(1,dt*2);cam.position.setFromSpherical(sp).add(ctl.target)}}
-  ctl.update();renderer.render(scene,cam);
+  /* ничего не изменилось — кадр не перерисовываем */
+  if(ctl.update()||moved||dirty){dirty=false;renderer.render(scene,cam)}
 };
 if(window.parent===window)renderer.setAnimationLoop(frameLoop);
 else parent.postMessage('box:ready',location.origin);
